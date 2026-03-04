@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zombie Onslaught 2D (360 Aim & Cartoon Style)</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #333;
+            color: #eee;
+            font-family: 'Press Start 2P', cursive;
+            margin: 0;
+            height: 100vh;
+            justify-content: center;
+            overflow: hidden;
+        }
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        h1 {
+            color: #ff4500;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.7);
+            margin-bottom: 10px;
+        }
+
+        canvas {
+            background-color: #000;
+            border: 4px solid #8b0000;
+            box-shadow: 0 0 15px rgba(255, 69, 0, 0.8);
+            display: block;
+            cursor: crosshair;
+        }
+        #game-ui {
+            display: flex;
+            justify-content: space-around;
+            width: 800px;
+            margin-top: 15px;
+            margin-bottom: 15px;
+            font-size: 1.1em;
+            background-color: rgba(0, 0, 0, 0.6);
+            padding: 10px 0;
+            border-radius: 8px;
+            border: 1px solid #555;
+        }
+        #game-ui > div {
+            padding: 0 15px;
+            text-align: center;
+        }
+        #game-ui span {
+            font-weight: bold;
+            color: #00ff00;
+        }
+
+        #game-over-screen {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(0, 0, 0, 0.95);
+            color: white;
+            padding: 40px;
+            border-radius: 15px;
+            text-align: center;
+            z-index: 100;
+            border: 3px solid #ff0000;
+            box-shadow: 0 0 25px rgba(255, 0, 0, 0.9);
+            font-family: 'Press Start 2P', cursive;
+        }
+        #game-over-screen h2 {
+            color: #ff0000;
+            margin-bottom: 20px;
+            font-size: 2em;
+        }
+        #game-over-screen p {
+            font-size: 1.3em;
+            margin-bottom: 25px;
+        }
+        #game-over-screen button {
+            padding: 12px 25px;
+            font-size: 1.2em;
+            cursor: pointer;
+            background-color: #008000;
+            color: white;
+            border: 2px solid #004d00;
+            border-radius: 8px;
+            transition: background-color 0.3s ease, transform 0.1s ease;
+        }
+        #game-over-screen button:hover {
+            background-color: #00b300;
+            transform: translateY(-2px);
+        }
+        #game-over-screen button:active {
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body>
+    <h1>ZOMBIE ONSLAUGHT</h1>
+    <div id="game-ui">
+        <div>HEALTH: <span id="health-display">100</span></div>
+        <div>AMMO: <span id="ammo-display">30</span></div>
+        <div>SCORE: <span id="score-display">0</span></div>
+        <div>HIGH SCORE: <span id="high-score-display">0</span></div>
+        <div>WAVE: <span id="wave-display">1</span></div>
+    </div>
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+
+    <div id="game-over-screen">
+        <h2>GAME OVER!</h2>
+        <p>YOUR FINAL SCORE: <span id="final-score">0</span></p>
+        <button id="restart-button">PLAY AGAIN</button>
+    </div>
+
+    <script>
+        class Player {
+            constructor(x, y, width, height, color, speed) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.color = color;
+                this.speed = speed;
+                this.health = 100;
+                this.maxHealth = 100;
+                this.ammo = 30;
+                this.maxAmmo = 30;
+                this.reloading = false;
+                this.reloadTime = 2000;
+                this.lastShotTime = 0;
+                this.fireRate = 200;
+                this.aimAngle = 0;
+            }
+
+            draw(ctx) {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.fillStyle = this.color;
+                ctx.fillRect(-this.width / 2, -this.height / 2, this.width, this.height);
+                ctx.rotate(this.aimAngle);
+                ctx.fillStyle = 'darkgray';
+                const gunLength = this.width * 0.8;
+                const gunWidth = this.height * 0.3;
+                ctx.fillRect(this.width / 2, -gunWidth / 2, gunLength, gunWidth);
+                ctx.restore();
+
+                const barWidth = 50;
+                const barHeight = 8;
+                const healthPercentage = this.health / this.maxHealth;
+                ctx.fillStyle = 'red';
+                ctx.fillRect(this.x - barWidth / 2, this.y - this.height / 2 - barHeight - 5, barWidth, barHeight);
+                ctx.fillStyle = 'lime';
+                ctx.fillRect(this.x - barWidth / 2, this.y - this.height / 2 - barHeight - 5, barWidth * healthPercentage, barHeight);
+                ctx.strokeStyle = 'white';
+                ctx.strokeRect(this.x - barWidth / 2, this.y - this.height / 2 - barHeight - 5, barWidth, barHeight);
+            }
+
+            update(keys, canvasWidth, canvasHeight) {
+                let nextX = this.x;
+                let nextY = this.y;
+
+                if (keys.up) {
+                    nextY -= this.speed;
+                }
+                if (keys.down) {
+                    nextY += this.speed;
+                }
+                if (keys.left) {
+                    nextX -= this.speed;
+                }
+                if (keys.right) {
+                    nextX += this.speed;
+                }
+
+                this.x = Math.max(this.width / 2, Math.min(nextX, canvasWidth - this.width / 2));
+                this.y = Math.max(this.height / 2, Math.min(nextY, canvasHeight - this.height / 2));
+            }
+
+            setAim(targetX, targetY) {
+                this.aimAngle = Math.atan2(targetY - this.y, targetX - this.x);
+            }
+
+            shoot() {
+                if (this.ammo > 0 && !this.reloading) {
+                    const currentTime = Date.now();
+                    if (currentTime - this.lastShotTime > this.fireRate) {
+                        this.ammo--;
+                        this.lastShotTime = currentTime;
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            reload() {
+                if (!this.reloading && this.ammo < this.maxAmmo) {
+                    this.reloading = true;
+                    setTimeout(() => {
+                        this.ammo = this.maxAmmo;
+                        this.reloading = false;
+                    }, this.reloadTime);
+                }
+            }
+
+            takeDamage(amount) {
+                this.health -= amount;
+                if (this.health < 0) {
+                    this.health = 0;
+                }
+            }
+        }
+
+        class Bullet {
+            constructor(x, y, radius, color, angle, speed) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.color = color;
+                this.velocityX = Math.cos(angle) * speed;
+                this.velocityY = Math.sin(angle) * speed;
+            }
+
+            draw(ctx) {
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            update() {
+                this.x += this.velocityX;
+                this.y += this.velocityY;
+            }
+        }
+
+        class Zombie {
+            constructor(x, y, width, height, color, speed, health) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.color = color;
+                this.speed = speed;
+                this.health = health;
+                this.maxHealth = health;
+                this.angleToPlayer = 0;
+            }
+
+            draw(ctx) {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angleToPlayer + Math.PI / 2);
+                ctx.fillStyle = this.color;
+                ctx.fillRect(-this.width / 2, -this.height / 2, this.width, this.height);
+                ctx.restore();
+
+                const barWidth = 30;
+                const barHeight = 5;
+                const healthPercentage = this.health / this.maxHealth;
+                ctx.fillStyle = 'darkred';
+                ctx.fillRect(this.x - barWidth / 2, this.y - this.height / 2 - barHeight - 2, barWidth, barHeight);
+                ctx.fillStyle = 'yellowgreen';
+                ctx.fillRect(this.x - barWidth / 2, this.y - this.height / 2 - barHeight - 2, barWidth * healthPercentage, barHeight);
+            }
+
+            update(playerX, playerY) {
+                this.angleToPlayer = Math.atan2(playerY - this.y, playerX - this.x);
+                this.x += Math.cos(this.angleToPlayer) * this.speed;
+                this.y += Math.sin(this.angleToPlayer) * this.speed;
+            }
+
+            takeDamage(amount) {
+                this.health -= amount;
+                if (this.health < 0) {
+                    this.health = 0;
+                }
+            }
+        }
+
+        class Particle {
+            constructor(x, y, radius, color, velocityX, velocityY, lifeSpan) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.color = color;
+                this.velocityX = velocityX;
+                this.velocityY = velocityY;
+                this.lifeSpan = lifeSpan;
+                this.opacity = 1;
+            }
+
+            draw(ctx) {
+                ctx.save();
+                ctx.globalAlpha = this.opacity;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            update() {
+                this.x += this.velocityX;
+                this.y += this.velocityY;
+                this.opacity -= 0.02;
+                this.lifeSpan--;
+            }
+        }
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const healthDisplay = document.getElementById('health-display');
+        const ammoDisplay = document.getElementById('ammo-display');
+        const scoreDisplay = document.getElementById('score-display');
+        const highScoreDisplay = document.getElementById('high-score-display');
+        const waveDisplay = document.getElementById('wave-display');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const finalScoreDisplay = document.getElementById('final-score');
+        const restartButton = document.getElementById('restart-button');
+
+        let player;
+        let bullets = [];
+        let zombies = [];
+        let particles = [];
+        let score = 0;
+        let highScore = localStorage.getItem('zombieHighScore') || 0;
+        let gameRunning = true;
+        let wave = 1;
+        let zombieSpawnRate = 1500;
+        let lastZombieSpawnTime = 0;
+        let zombiesPerWave = 5;
+        let zombiesSpawnedThisWave = 0;
+        let animationFrameId;
+
+        let mouseX = canvas.width / 2;
+        let mouseY = canvas.height / 2;
+
+        const keys = {
+            up: false,
+            down: false,
+            left: false,
+            right: false,
+            space: false
+        };
+
+        const audio = {
+            shoot: new Audio('https://www.soundjay.com/buttons/sounds/button-7.wav'),
+            hit: new Audio('https://www.soundjay.com/buttons/sounds/button-8.wav'),
+            explosion: new Audio('https://www.soundjay.com/explosions/sounds/explosion-01.wav'),
+            gameOver: new Audio('https://www.soundjay.com/misc/sounds/fail-trombone-01.wav')
+        };
+
+        for (let key in audio) {
+            audio[key].volume = 0.3;
+            audio[key].load();
+        }
+
+        function playSound(sound) {
+            if (sound) {
+                const soundClone = sound.cloneNode();
+                soundClone.volume = sound.volume;
+                soundClone.currentTime = 0;
+                soundClone.play().catch(e => console.log("Audio play error:", e));
+            }
+        }
+
+        window.addEventListener('keydown', (e) => {
+            switch (e.key) {
+                case 'ArrowUp':
+                case 'w':
+                    keys.up = true;
+                    break;
+                case 'ArrowDown':
+                case 's':
+                    keys.down = true;
+                    break;
+                case 'ArrowLeft':
+                case 'a':
+                    keys.left = true;
+                    break;
+                case 'ArrowRight':
+                case 'd':
+                    keys.right = true;
+                    break;
+                case ' ':
+                    keys.space = true;
+                    break;
+                case 'r':
+                    if (gameRunning) player.reload();
+                    break;
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            switch (e.key) {
+                case 'ArrowUp':
+                case 'w':
+                    keys.up = false;
+                    break;
+                case 'ArrowDown':
+                case 's':
+                    keys.down = false;
+                    break;
+                case 'ArrowLeft':
+                case 'a':
+                    keys.left = false;
+                    break;
+                case 'ArrowRight':
+                case 'd':
+                    keys.right = false;
+                    break;
+                case ' ':
+                    keys.space = false;
+                    break;
+            }
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+        });
+
+        restartButton.addEventListener('click', startGame);
+
+        function startGame() {
+            player = new Player(canvas.width / 2, canvas.height / 2, 30, 40, 'blue', 5);
+            bullets = [];
+            zombies = [];
+            particles = [];
+            score = 0;
+            wave = 1;
+            zombieSpawnRate = 1500;
+            zombiesPerWave = 5;
+            zombiesSpawnedThisWave = 0;
+            lastZombieSpawnTime = 0;
+            gameRunning = true;
+
+            gameOverScreen.style.display = 'none';
+            updateUI();
+
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+            }
+            gameLoop();
+        }
+
+        function spawnZombie() {
+            let x, y;
+            const spawnPadding = 50;
+            const edge = Math.random();
+
+            if (edge < 0.25) {
+                x = Math.random() * canvas.width;
+                y = -spawnPadding;
+            } else if (edge < 0.5) {
+                x = Math.random() * canvas.width;
+                y = canvas.height + spawnPadding;
+            } else if (edge < 0.75) {
+                x = -spawnPadding;
+                y = Math.random() * canvas.height;
+            } else {
+                x = canvas.width + spawnPadding;
+                y = Math.random() * canvas.height;
+            }
+
+            const zombieWidth = 25 + Math.random() * 15;
+            const zombieHeight = 35 + Math.random() * 15;
+            const zombieSpeed = 0.5 + (wave * 0.1);
+            const zombieHealth = 20 + (wave * 5);
+            zombies.push(new Zombie(x, y, zombieWidth, zombieHeight, 'green', zombieSpeed, zombieHealth));
+            zombiesSpawnedThisWave++;
+        }
+
+        function updateUI() {
+            healthDisplay.textContent = player.health;
+            ammoDisplay.textContent = `${player.ammo}/${player.maxAmmo}`;
+            scoreDisplay.textContent = score;
+            highScoreDisplay.textContent = highScore;
+            waveDisplay.textContent = wave;
+        }
+
+        function checkBulletZombieCollision(bullet, zombie) {
+            const dx = bullet.x - zombie.x;
+            const dy = bullet.y - zombie.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            const zombieApproxRadius = Math.max(zombie.width, zombie.height) / 2;
+            return distance < bullet.radius + zombieApproxRadius;
+        }
+
+        function checkPlayerZombieCollision(player, zombie) {
+            const dx = player.x - zombie.x;
+            const dy = player.y - zombie.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            const playerApproxRadius = Math.max(player.width, player.height) / 2;
+            const zombieApproxRadius = Math.max(zombie.width, zombie.height) / 2;
+            return distance < playerApproxRadius + zombieApproxRadius;
+        }
+
+        function createExplosion(x, y, color, numParticles = 10, maxSpeed = 5) {
+            for (let i = 0; i < numParticles; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * maxSpeed + 1;
+                const velocityX = Math.cos(angle) * speed;
+                const velocityY = Math.sin(angle) * speed;
+                const radius = Math.random() * 3 + 1;
+                const lifeSpan = Math.random() * 30 + 20;
+                particles.push(new Particle(x, y, radius, color, velocityX, velocityY, lifeSpan));
+            }
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            cancelAnimationFrame(animationFrameId);
+            gameOverScreen.style.display = 'block';
+            finalScoreDisplay.textContent = score;
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('zombieHighScore', highScore);
+                highScoreDisplay.textContent = highScore;
+            }
+            playSound(audio.gameOver);
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            player.setAim(mouseX, mouseY);
+            player.update(keys, canvas.width, canvas.height);
+            player.draw(ctx);
+
+            if (keys.space && player.shoot()) {
+                playSound(audio.shoot);
+                const bulletSpeed = 10;
+                bullets.push(new Bullet(player.x, player.y, 5, 'yellow', player.aimAngle, bulletSpeed));
+            }
+
+            const currentTime = Date.now();
+            if (zombiesSpawnedThisWave < zombiesPerWave && currentTime - lastZombieSpawnTime > zombieSpawnRate) {
+                spawnZombie();
+                lastZombieSpawnTime = currentTime;
+            }
+
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const bullet = bullets[i];
+                bullet.update();
+                bullet.draw(ctx);
+
+                if (bullet.x < 0 || bullet.x > canvas.width || bullet.y < 0 || bullet.y > canvas.height) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+
+                for (let j = zombies.length - 1; j >= 0; j--) {
+                    const zombie = zombies[j];
+                    if (checkBulletZombieCollision(bullet, zombie)) {
+                        zombie.takeDamage(20);
+                        bullets.splice(i, 1);
+                        playSound(audio.hit);
+                        createExplosion(bullet.x, bullet.y, 'orange', 5, 3);
+
+                        if (zombie.health <= 0) {
+                            zombies.splice(j, 1);
+                            score += 100;
+                            createExplosion(zombie.x, zombie.y, 'red', 15, 7);
+                            playSound(audio.explosion);
+
+                            if (zombies.length === 0 && zombiesSpawnedThisWave >= zombiesPerWave) {
+                                wave++;
+                                zombiesPerWave += 3;
+                                zombieSpawnRate = Math.max(500, zombieSpawnRate - 100);
+                                zombiesSpawnedThisWave = 0;
+                                lastZombieSpawnTime = Date.now();
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+
+            for (let i = zombies.length - 1; i >= 0; i--) {
+                const zombie = zombies[i];
+                zombie.update(player.x, player.y);
+                zombie.draw(ctx);
+
+                if (checkPlayerZombieCollision(player, zombie)) {
+                    player.takeDamage(0.5);
+                    createExplosion(player.x + (Math.random() - 0.5) * 10, player.y + (Math.random() - 0.5) * 10, 'darkred', 2, 2);
+                    if (player.health <= 0) {
+                        gameOver();
+                        return;
+                    }
+                }
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const particle = particles[i];
+                particle.update();
+                particle.draw(ctx);
+                if (particle.lifeSpan <= 0 || particle.opacity <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+
+            updateUI();
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        startGame();
+    </script>
+</body>
+</html>
